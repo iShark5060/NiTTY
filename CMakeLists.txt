@@ -94,6 +94,11 @@ add_executable(test_bpp
 target_link_libraries(test_bpp
   sshclient crypto network utils ${platform_libraries})
 
+add_executable(test_nitty_agentwait
+  test/test_nitty_agentwait.c)
+target_compile_definitions(test_nitty_agentwait PRIVATE
+  NITTY_AGENTWAIT_PURE)
+
 add_executable(test_host_strfoo
   utils/host_strchr_internal.c)
 target_compile_definitions(test_host_strfoo PRIVATE TEST)
