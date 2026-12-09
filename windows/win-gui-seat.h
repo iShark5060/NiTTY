@@ -130,6 +130,7 @@ struct WinGuiSeat {
     BusyStatus busy_status;
 
     wchar_t *window_name, *icon_name;
+    bool nitty_agent_wait_title;
 
     int alt_numberpad_accumulator;
     int compose_state;
