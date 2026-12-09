@@ -208,6 +208,9 @@ add_executable(test_nitty_openssh_agent
 target_compile_definitions(test_nitty_openssh_agent PRIVATE
   NITTY_OPENSSH_AGENT_PURE)
 
+add_executable(test_nitty_transparency
+  test/test_nitty_transparency.c)
+
 add_executable(test_split_into_argv
   test/test_split_into_argv.c)
 target_compile_definitions(test_split_into_argv PRIVATE TEST)
@@ -237,6 +240,9 @@ add_executable(test_terminal
   no-jump-list.c)
 target_link_libraries(test_terminal
   guiterminal settings eventloop utils ${platform_libraries})
+
+add_executable(test_idm_copyall
+  test/test_idm_copyall.c)
 
 add_sources_from_current_dir(test_conf no-jump-list.c handle-wait.c)
 

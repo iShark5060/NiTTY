@@ -1,29 +1,35 @@
 # NiTTY
 
-## Org standards
+Windows fork of PuTTY. User-facing description, attribution, and the password-obfuscation warning live in `README.md`.
 
-CI/README/validate conventions live in AppBase `docs/org-standards/` with personal-repo overrides (`personal-repos.md`). GitHub-hosted `windows-latest` / `ubuntu-latest`, not Blacksmith. Quality gate: `scripts/validate.ps1` (CMake Release). Release **Track B**: manual `.github/workflows/release.yml`. GitHub is `iShark5060/NiTTY`.
+Forgejo at `git.darkavianlabs.com/shark5060/NiTTY` is the repo. GitHub `iShark5060/NiTTY` is the push mirror. Pull requests are checked by `.forgejo/workflows/pr.yml` on the `windows-2025` runner, which runs `scripts/validate.ps1`. A release is the manual `.github/workflows/release.yml` on GitHub.
 
-## Overview
+## Where new code goes
 
-Windows-first SSH / Telnet / serial terminal forked from PuTTY. Most of the tree is upstream. NiTTY work lives in `nitty_*` sources and thin Windows hooks. Product copy, attribution, and password-obfuscation warning: `README.md`.
+New behavior goes in a `nitty_*.c` file and its header. The PuTTY file that has to notice the event gets an include, a field, a call, or a one-line branch.
 
-## Fork layout
+Put the file in the layer that owns the behavior.
 
-Prefer `windows/nitty_*.c` / `nitty_*.h` over rewriting shared PuTTY files. After `git merge` from upstream (`https://git.tartarus.org/simon/putty.git`, remotes are often `upstream` or `putty`), keep upstream shape on shared files and re-apply NiTTY hunks. Drop NiTTY-only bugfixes in upstream-owned files once equivalent fixes land there.
+- Windows-only UI and session files go in `windows/nitty_*.c`.
+- SSH code, and anything both `ssh/` and `windows/` call, goes in `ssh/nitty_*.c` with the header at the repo root. `ssh/nitty_agentwait.c` and `nitty_agentwait.h` are that shape.
+- Code linked on both Windows and Unix goes in `utils/nitty_*.c`.
 
-Windows binaries: `putty` → `NiTTY.exe`, `puttytel` → `NiTTYtel.exe`, `puttygen` → `NiTTYgen.exe`, Windows terminal → `nterm.exe`. Ship version is `LATEST.VER`. `validate.ps1` tries VS 2026 then VS 2022.
+Add the `.c` to the `CMakeLists.txt` that already builds that directory. If a search under `ssh/` finds no `nitty_` file for the behavior, add one. The call site being `ssh/userauth2-client.c` does not make that file the home of the feature.
 
-Touching `logging.c` for log paths is high merge cost. Portable log resolution lives in `nitty_portable`, `windows/utils/defaults.c`, and `windows/storage.c`. Config file pickers must keep process cwd (`preserve_cwd` in `windows/controls.c`) so relative paths do not follow the last browsed `.ppk` directory.
+`ssh/userauth2-client.c` only arms and disarms the agent-wait timer. `windows/window.c` asks `nitty_agentwait_note` whether the title should change, then paints the caption from the header. The half-second timer, the message text, and the show/hide decision stay in the nitty files. Match that split.
 
-## Portable config
+Pull request #5 put the timer and the message in `ssh/userauth2-client.c`, and made `windows/window.c` retitle the window by comparing seat output to a second copy of the same string. A comment saying the other file matches this string means the behavior is in the wrong files. One nitty header owns the bytes and the decision.
 
-Enabled when `nitty.ini` next to the exe has `[NiTTY] savemode=dir`. Sample `nitty.ini` documents only keys NiTTY actually reads; most KiTTY.ini toggles are ignored. Colours, fonts, scripts, and passwords live in session storage (files or registry), not in `nitty.ini`.
+The transparency presets and the menu that applies them live in `windows/nitty_winfeat.c`, with the id table in `windows/nitty_transparency.h`. `windows/window.c` creates that menu, refreshes its checks, and hands the command over. A new feature adds a `nitty_` file and a call. It does not add a static function in `window.c`.
 
-Portable default log name is `Logs\nitty-&H-&P.log`. Relative leftovers such as `kitty.log` are relocated under `Logs\` on load; absolute paths and paths with `..` are not. Pageant persist (`[Pageant] savemode=dir` + `PersistKeys=1`) stores key **paths** only, never passphrases.
+When the decision is a pure function, `test/test_nitty_*.c` should be able to call it without linking PuTTY. `test/test_nitty_agentwait.c` does this under `NITTY_AGENTWAIT_PURE`.
 
-## Nerd Fonts
+## Upstream
 
-Line height and cell width are unitless multipliers of font size in px (the em), matching Windows Terminal AtlasEngine, not GDI `tmHeight`. `1.00` / `1.00` is native GDI. Oh My Posh setups typically want `1.20` / `0.60`.
+Upstream is `https://git.tartarus.org/simon/putty.git`. The remote is usually named `upstream` or `putty`. After a merge, put NiTTY behavior back into the nitty file and leave the shared file as upstream plus the call. When the same fix lands upstream, delete the nitty copy.
 
-`windows/nitty_termfont.c`: solid Powerline wedges `U+E0B0` / `U+E0B2` are GDI polygons that fill the cell; shades `U+2591`–`U+2593` are an 8×8 dither; outline `U+E0B1`, icons, and `U+E0C7` stay at the session font. NiTTY rasterises glyphs on Windows. Do not install a Nerd Font on the SSH host for this client.
+Log file names keep landing in the wrong file. Leave `logging.c` alone. Portable paths go through `nitty_portable_resolve_log_filename` in `windows/nitty_portable.c`, the default in `windows/utils/defaults.c`, and the load path in `windows/storage.c`.
+
+The other portable branches in `windows/storage.c` stay there too. Each settings, host key, host CA, and jump list function chooses files or the registry and returns. That is the storage backend. The session file format already lives in `nitty_sessfile`. Moving those branches would rewrite that switch and put saved sessions, host keys, and host CAs at risk.
+
+File pickers in `windows/controls.c` pass `preserve_cwd` as true to `request_file`. The dialog must not change the process working directory. Browsing to a `.ppk` used to leave the process in that key's folder, so the next relative path was saved from there.

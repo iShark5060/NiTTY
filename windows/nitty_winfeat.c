@@ -3,6 +3,11 @@
  */
 
 #include "nitty_winfeat.h"
+#include "nitty_transparency.h"
+#include "dialog.h"
+
+#include <stdio.h>
+#include <stdlib.h>
 
 #include "win-gui-seat.h"
 
@@ -483,31 +488,6 @@ UINT nitty_taskbar_created_message(void)
     return msg_taskbar_created;
 }
 
-int nitty_transparency_pct_to_alpha(int transparency_pct)
-{
-    if (transparency_pct <= 0)
-        return 0;
-    if (transparency_pct >= 100)
-        return 1;
-    return (255 * (100 - transparency_pct) + 50) / 100;
-}
-
-int nitty_alpha_to_transparency_pct(int alpha)
-{
-    int t;
-
-    if (alpha <= 0)
-        return 0;
-    if (alpha >= 255)
-        return 0;
-    t = ((255 - alpha) * 100 + 127) / 255;
-    if (t < 1)
-        t = 1;
-    if (t > 100)
-        t = 100;
-    return t;
-}
-
 void nitty_apply_transparency(HWND hwnd, Conf *conf)
 {
     int alpha = conf_get_int(conf, CONF_nitty_window_alpha);
@@ -524,6 +504,75 @@ void nitty_apply_transparency(HWND hwnd, Conf *conf)
     if (!(ex & WS_EX_LAYERED))
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
     SetLayeredWindowAttributes(hwnd, 0, (BYTE)alpha, LWA_ALPHA);
+}
+
+HMENU nitty_transparency_menu_create(void)
+{
+    HMENU menu = CreatePopupMenu();
+    size_t i;
+
+    for (i = 0; i < nitty_transparency_preset_count(); i++)
+        AppendMenu(menu, MF_STRING | MF_ENABLED,
+                   nitty_transparency_presets[i].id,
+                   nitty_transparency_presets[i].label);
+    return menu;
+}
+
+void nitty_transparency_menu_update(HMENU menu, Conf *conf)
+{
+    int cur_pct;
+    size_t i;
+
+    if (!menu)
+        return;
+
+    cur_pct = nitty_alpha_to_transparency_pct(
+        conf_get_int(conf, CONF_nitty_window_alpha));
+    for (i = 0; i < nitty_transparency_preset_count(); i++) {
+        UINT id = nitty_transparency_presets[i].id;
+
+        CheckMenuItem(menu, id, MF_BYCOMMAND |
+                      (nitty_transparency_presets[i].pct == cur_pct ?
+                       MF_CHECKED : MF_UNCHECKED));
+    }
+}
+
+bool nitty_transparency_menu_command(HWND hwnd, Conf *conf, WPARAM wParam)
+{
+    int pct = nitty_transparency_menu_pct((unsigned long long)wParam);
+
+    if (pct < 0)
+        return false;
+    conf_set_int(conf, CONF_nitty_window_alpha,
+                 nitty_transparency_pct_to_alpha(pct));
+    nitty_apply_transparency(hwnd, conf);
+    return true;
+}
+
+void nitty_window_transparency_percent_handler(dlgcontrol *ctrl, dlgparam *dlg,
+                                              void *data, int event)
+{
+    Conf *conf = (Conf *)data;
+
+    if (event == EVENT_REFRESH) {
+        char str[80];
+        int alpha = conf_get_int(conf, CONF_nitty_window_alpha);
+        int pct = nitty_alpha_to_transparency_pct(alpha);
+
+        sprintf(str, "%d", pct);
+        dlg_editbox_set(ctrl, dlg, str);
+    } else if (event == EVENT_VALCHANGE) {
+        char *s = dlg_editbox_get(ctrl, dlg);
+        int pct = atoi(s);
+
+        sfree(s);
+        if (pct < 0)
+            pct = 0;
+        if (pct > 100)
+            pct = 100;
+        conf_set_int(conf, CONF_nitty_window_alpha,
+                     nitty_transparency_pct_to_alpha(pct));
+    }
 }
 
 bool nitty_handle_minimize_to_tray(WinGuiSeat *wgs, WPARAM wParam)
