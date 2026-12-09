@@ -39,13 +39,16 @@ void nitty_apply_win11_window_chrome(HWND hwnd);
 
 void nitty_apply_transparency(HWND hwnd, Conf *conf);
 
-/*
- * Shared mapping for CONF_nitty_window_alpha (0 = layered off, 1-255 = LWA alpha)
- * and UI "transparency %" (0 = off, 1-100 = more transparent). Used by the
- * session config editbox and the Transparency context submenu.
- */
-int nitty_transparency_pct_to_alpha(int transparency_pct);
-int nitty_alpha_to_transparency_pct(int alpha);
+/* Popup of the preset percentages. Ids are in nitty_transparency.h. */
+HMENU nitty_transparency_menu_create(void);
+void nitty_transparency_menu_update(HMENU menu, Conf *conf);
+bool nitty_transparency_menu_command(HWND hwnd, Conf *conf, WPARAM wParam);
+
+struct dlgcontrol;
+struct dlgparam;
+void nitty_window_transparency_percent_handler(struct dlgcontrol *ctrl,
+                                              struct dlgparam *dlg,
+                                              void *data, int event);
 
 bool nitty_handle_minimize_to_tray(struct WinGuiSeat *wgs, WPARAM wParam);
 void nitty_tray_notify(struct WinGuiSeat *wgs, LPARAM lParam);

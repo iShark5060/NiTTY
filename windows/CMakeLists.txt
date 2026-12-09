@@ -208,6 +208,9 @@ add_executable(test_nitty_openssh_agent
 target_compile_definitions(test_nitty_openssh_agent PRIVATE
   NITTY_OPENSSH_AGENT_PURE)
 
+add_executable(test_nitty_transparency
+  test/test_nitty_transparency.c)
+
 add_executable(test_split_into_argv
   test/test_split_into_argv.c)
 target_compile_definitions(test_split_into_argv PRIVATE TEST)
