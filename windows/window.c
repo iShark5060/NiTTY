@@ -23,6 +23,7 @@
 #include "nitty_winfeat.h"
 #include "nitty_url.h"
 #include "nitty_termfont.h"
+#include "nitty_agentwait.h"
 #include "tree234.h"
 
 #ifdef NO_MULTIMON
@@ -441,24 +442,7 @@ static void sw_SetWindowText(HWND hwnd, wchar_t *text)
     }
 }
 
-/* Same bytes ssh/userauth2-client.c prints when an agent query stalls. */
-static const char nitty_agent_wait_msg[] = "Waiting for SSH agent...\r\n";
-static wchar_t nitty_agent_wait_caption[] = L"Waiting for SSH agent";
-
-static void nitty_apply_window_caption(WinGuiSeat *wgs)
-{
-    wchar_t *text;
-
-    if (wgs->nitty_agent_wait_title)
-        text = nitty_agent_wait_caption;
-    else if (!conf_get_bool(wgs->conf, CONF_win_name_always) &&
-             IsIconic(wgs->term_hwnd))
-        text = wgs->icon_name;
-    else
-        text = wgs->window_name;
-    if (text)
-        sw_SetWindowText(wgs->term_hwnd, text);
-}
+static wchar_t nitty_agentwait_caption[] = NITTY_AGENT_WAIT_CAPTION;
 
 static HINSTANCE hprev;
 
@@ -3221,13 +3205,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT message,
                 wgs->term, r.right - r.left, r.bottom - r.top);
         }
         if (wgs->nitty_agent_wait_title)
-            nitty_apply_window_caption(wgs);
-        else if (wParam == SIZE_MINIMIZED)
-            sw_SetWindowText(hwnd,
-                             conf_get_bool(wgs->conf, CONF_win_name_always) ?
-                             wgs->window_name : wgs->icon_name);
-        else if (wParam == SIZE_RESTORED || wParam == SIZE_MAXIMIZED)
-            sw_SetWindowText(hwnd, wgs->window_name);
+            sw_SetWindowText(hwnd, nitty_agentwait_caption);
+        else {
+            if (wParam == SIZE_MINIMIZED)
+                sw_SetWindowText(hwnd,
+                                 conf_get_bool(wgs->conf, CONF_win_name_always) ?
+                                 wgs->window_name : wgs->icon_name);
+            if (wParam == SIZE_RESTORED || wParam == SIZE_MAXIMIZED)
+                sw_SetWindowText(hwnd, wgs->window_name);
+        }
         if (wParam == SIZE_RESTORED) {
             wgs->processed_resize = false;
             clear_full_screen(wgs);
@@ -5056,7 +5042,7 @@ static void wintw_set_title(TermWin *tw, const char *title, int codepage)
     sfree(wgs->window_name);
     wgs->window_name = new_window_name;
     if (wgs->nitty_agent_wait_title)
-        nitty_apply_window_caption(wgs);
+        sw_SetWindowText(wgs->term_hwnd, nitty_agentwait_caption);
     else if (conf_get_bool(wgs->conf, CONF_win_name_always) ||
              !IsIconic(wgs->term_hwnd))
         sw_SetWindowText(wgs->term_hwnd, wgs->window_name);
@@ -5072,10 +5058,11 @@ static void wintw_set_icon_title(TermWin *tw, const char *title, int codepage)
     }
     sfree(wgs->icon_name);
     wgs->icon_name = new_icon_name;
-    if (wgs->nitty_agent_wait_title ||
-        (!conf_get_bool(wgs->conf, CONF_win_name_always) &&
-         IsIconic(wgs->term_hwnd)))
-        nitty_apply_window_caption(wgs);
+    if (wgs->nitty_agent_wait_title)
+        sw_SetWindowText(wgs->term_hwnd, nitty_agentwait_caption);
+    else if (!conf_get_bool(wgs->conf, CONF_win_name_always) &&
+             IsIconic(wgs->term_hwnd))
+        sw_SetWindowText(wgs->term_hwnd, wgs->icon_name);
 }
 
 static void wintw_set_scrollbar(TermWin *tw, int total, int start, int page)
@@ -6128,14 +6115,19 @@ static size_t win_seat_output(Seat *seat, SeatOutputType type,
     if (type == SEAT_OUTPUT_STDOUT || type == SEAT_OUTPUT_STDERR)
         nitty_script_on_remote_data(&wgs->nitty_script, data, len);
 
-    if (type == SEAT_OUTPUT_STDERR &&
-        len == sizeof(nitty_agent_wait_msg) - 1 &&
-        memcmp(data, nitty_agent_wait_msg, len) == 0) {
-        wgs->nitty_agent_wait_title = true;
-        nitty_apply_window_caption(wgs);
-    } else if (wgs->nitty_agent_wait_title && len > 0) {
-        wgs->nitty_agent_wait_title = false;
-        nitty_apply_window_caption(wgs);
+    if (nitty_agentwait_note(&wgs->nitty_agent_wait_title,
+                             type == SEAT_OUTPUT_STDERR, data, len)) {
+        wchar_t *text;
+
+        if (wgs->nitty_agent_wait_title)
+            text = nitty_agentwait_caption;
+        else if (!conf_get_bool(wgs->conf, CONF_win_name_always) &&
+                 IsIconic(wgs->term_hwnd))
+            text = wgs->icon_name;
+        else
+            text = wgs->window_name;
+        if (text)
+            sw_SetWindowText(wgs->term_hwnd, text);
     }
 
     return term_data(wgs->term, data, len);
