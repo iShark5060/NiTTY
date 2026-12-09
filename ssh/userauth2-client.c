@@ -85,6 +85,8 @@ struct ssh2_userauth_state {
     bool is_trivial_auth;
 
     agent_pending_query *auth_agent_query;
+    bool agent_wait_armed;
+    unsigned long agent_wait_at;
     bufchain banner;
     bufchain_sink banner_bs;
     StripCtrlChars *banner_scc;
@@ -216,6 +218,7 @@ static void ssh2_userauth_free(PacketProtocolLayer *ppl)
     sfree(s->agent_response_to_free);
     if (s->auth_agent_query)
         agent_cancel_query(s->auth_agent_query);
+    expire_timer_context(s);
     filename_free(s->keyfile);
     filename_free(s->detached_cert_file);
     sfree(s->default_username);
@@ -2250,6 +2253,29 @@ static void ssh2_userauth_add_session_id(
     }
 }
 
+/*
+ * NiTTY: Bitwarden and other agents block here until the user unlocks
+ * a vault or approves a key. The tray icon is easy to miss, and a
+ * silent wait looks like a dead connection. Say so on the terminal if
+ * the query is still outstanding after half a second. An agent that
+ * answers sooner never prints this.
+ */
+static void ssh2_userauth_agent_wait_timer(void *vctx, unsigned long now)
+{
+    struct ssh2_userauth_state *s = (struct ssh2_userauth_state *)vctx;
+    PacketProtocolLayer *ppl = &s->ppl;
+
+    if (!s->agent_wait_armed || now != s->agent_wait_at)
+        return;
+    s->agent_wait_armed = false;
+    if (!s->auth_agent_query)
+        return;
+
+    ppl_logevent("Waiting for SSH agent");
+    /* windows/window.c matches this exact string to retitle the window. */
+    ppl_printf("Waiting for SSH agent...\r\n");
+}
+
 static void ssh2_userauth_agent_query(
     struct ssh2_userauth_state *s, strbuf *req)
 {
@@ -2261,14 +2287,20 @@ static void ssh2_userauth_agent_query(
 
     s->auth_agent_query = agent_query(req, &response, &response_len,
                                       ssh2_userauth_agent_callback, s);
-    if (!s->auth_agent_query)
+    if (!s->auth_agent_query) {
         ssh2_userauth_agent_callback(s, response, response_len);
+    } else {
+        s->agent_wait_armed = true;
+        s->agent_wait_at = schedule_timer(TICKSPERSEC / 2,
+                                          ssh2_userauth_agent_wait_timer, s);
+    }
 }
 
 static void ssh2_userauth_agent_callback(void *uav, void *reply, int replylen)
 {
     struct ssh2_userauth_state *s = (struct ssh2_userauth_state *)uav;
 
+    s->agent_wait_armed = false;
     s->auth_agent_query = NULL;
     s->agent_response_to_free = reply;
     s->agent_response = make_ptrlen(reply, replylen);
