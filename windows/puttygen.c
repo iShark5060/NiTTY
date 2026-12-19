@@ -1923,10 +1923,11 @@ static INT_PTR CALLBACK MainDlgProc(HWND hwnd, UINT msg,
             static const int param_ids[] = {
                 IDC_TYPESTATIC,
                 IDC_KEYSSH1, IDC_KEYSSH2RSA, IDC_KEYSSH2DSA,
-                IDC_KEYSSH2ECDSA, IDC_KEYSSH2EDDSA,
+                IDC_KEYSSH2ECDSA, IDC_KEYSSH2EDDSA, IDC_KEYSSH2MLDSA,
                 IDC_BITSSTATIC, IDC_BITS,
                 IDC_ECCURVESTATIC, IDC_ECCURVE,
                 IDC_EDCURVESTATIC, IDC_EDCURVE,
+                IDC_MLVARIANTSTATIC, IDC_MLVARIANT,
                 IDC_NOTHINGSTATIC,
             };
             int i;
