@@ -377,6 +377,7 @@ enum {
     HK_ECDSA,
     HK_ED25519,
     HK_ED448,
+    HK_MLDSA,
     HK_MAX
 };
 
@@ -2253,6 +2254,7 @@ void ldisc_check_sendok(Ldisc *);
 
 void random_add_noise(NoiseSourceId source, const void *noise, int length);
 void random_read(void *buf, size_t size);
+bool random_try_read(void *buf, size_t size);
 void random_get_savedata(void **data, int *len);
 extern int random_active;
 /* The random number subsystem is activated if at least one other entity
