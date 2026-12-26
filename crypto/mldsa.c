@@ -325,9 +325,10 @@ void mldsa_gen_matrix(const mldsa_params *params, ptrlen rho, uint32_t *matrix)
              * q/0x800000 > 0.999. So the expected number of successes
              * in 512 tries - of which we only need 256 - is around
              * 511 and a half! */
-            for (size_t j = 0; j < 512; j++)
+            for (size_t j = 0; j < lenof(samples); j++)
                 samples[j] = matrix_candidate(sx, j);
-            ctsort(samples, 512, sizeof(*samples), uint32_sortfn, NULL);
+            ctsort(samples, lenof(samples), sizeof(*samples),
+                   uint32_sortfn, NULL);
             /*
              * Now, if we don't have enough good samples yet, refill
              * the second half of the array and retry.
@@ -345,10 +346,11 @@ void mldsa_gen_matrix(const mldsa_params *params, ptrlen rho, uint32_t *matrix)
                 }
 
                 /* Now generate a fresh second half of the array. */
-                for (size_t j = 256; j < 512; j++)
+                for (size_t j = 256; j < lenof(samples); j++)
                     samples[j] = matrix_candidate(sx, j);
 
-                ctsort(samples, 512, sizeof(*samples), uint32_sortfn, NULL);
+                ctsort(samples, lenof(samples), sizeof(*samples),
+                       uint32_sortfn, NULL);
             }
             shake_xof_free(sx);
 
@@ -440,7 +442,7 @@ void mldsa_gen_challenge_internal(
         /* Start generating new samples at indices[tau] next time, which
          * must be beyond the end of the valid values we have. */
         read_start = params->tau;
-    }    
+    }
 
     /*
      * That's generated the set of array indices for use in the F-Y
@@ -531,7 +533,7 @@ static void mldsa_gen_privkey_element(const mldsa_params *params, ptrlen rho,
                                       uint32_t *output)
 {
     ShakeXOF *sx = shake256_xof_from_input(rho);
-    uint8_t hashbuf[256];             /* FIXME: choose the length properly */
+    uint8_t hashbuf[500];
     uint16_t samples[lenof(hashbuf) * 2];
 
     /* Limiting value for the range check (just a key parameter, not secret) */
@@ -555,7 +557,10 @@ static void mldsa_gen_privkey_element(const mldsa_params *params, ptrlen rho,
         /* Sort to push the FFFFs to the end */
         ctsort(samples, lenof(samples), sizeof(*samples), uint16_sortfn, NULL);
 
-        /* If we've got 256 good samples, we're done */
+        /* If we've got 256 good samples, we're done. Even in the worst
+         * case, which is ML-DSA-65 with 9 out of every 16 samples being
+         * good, this fails with probability < 2^-256 given the array
+         * size above (resulting in 1316 samples on the first pass). */
         if (samples[255] != 0xFFFF)
             break;
 
@@ -564,7 +569,7 @@ static void mldsa_gen_privkey_element(const mldsa_params *params, ptrlen rho,
          * samples after them. */
         for (size_t i = 0; i < 256; i++) {
             uint16_t val = samples[i];
-            uint16_t mask_if_bad = -(val >> 16);
+            uint16_t mask_if_bad = -(val >> 15);
             samples[i] = (val & 0xF) | (i << 4) | mask_if_bad;
         }
         /* Start generating new samples at samples[256] next time, which
@@ -2271,11 +2276,11 @@ static char *mldsa_hybrid_invalid(ssh_key *key, unsigned flags)
     struct ssh_mldsa_hybrid_key *hk = container_of(
         key, struct ssh_mldsa_hybrid_key, sshk);
 
-    /* todo! actually perhaps we should check private key matches
-     * public? For importing an OpenSSH key at least. */
-
-    /* We checked MLDSA key validity when we loaded the key in the
-     * first place */
+    /* ML-DSA keys have no signature flags, so once we've loaded a key
+     * at all there's no reason to only find out this late that it
+     * can't be used. For the sake of form I pass the question on to
+     * the trad key, although at the time of writing, those are always
+     * EC keys and so will have the same property. */
     return ssh_key_invalid(hk->trad, flags);
 }
 
@@ -2333,7 +2338,7 @@ static bool mldsa_hybrid_verify(ssh_key *key, ptrlen sig, ptrlen data)
     ptrlen inner = get_string(src);
     if (get_err(src) || get_avail(src) ||
         !ptrlen_eq_string(algname, key->vt->ssh_id))
-        return NULL;
+        return false;
 
     /* Separate the inner layer into the two component signatures */
     BinarySource_BARE_INIT_PL(src, inner);
