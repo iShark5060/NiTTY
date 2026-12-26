@@ -149,3 +149,5 @@ Makefile
 _Resources/
 /build/
 /_build_test/
+/tcrun
+
